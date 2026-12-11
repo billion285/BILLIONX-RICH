@@ -1,0 +1,1 @@
+﻿import { db } from './server/db'; import { bets } from './shared/schema'; db.select().from(bets).then(res => { console.log(res.map(r => ({ id: r.id, amount: r.totalAmount, date: r.createdAt, roundId: r.roundId }))); process.exit(0); })

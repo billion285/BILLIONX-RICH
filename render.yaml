@@ -1,0 +1,168 @@
+# =============================================================================
+# BILLIONXRICH - Render Infrastructure Blueprint (CQRS / 2-World Architecture)
+# Region: Singapore (Southeast Asia)
+# Components:
+#   1. BILLIONXRICH-frontend (หน้าบ้าน: 1c-2g | 1 CPU / 2 GB RAM) -> รับบิล ปิดบอททิ้งเพื่อความเร็ว (DISABLE_CRON=true)
+#   2. BILLIONXRICH-backend  (หลังบ้าน: 1c-2g | 1 CPU / 2 GB RAM) -> ระบบเอเย่นต์ รันบอทดึงผลหวย
+#   3. billionxrich-redis    (Redis:   256mb | 256 MB RAM / 250 Connections)
+#   4. billionxrich-db       (DB หลัก: 1c-2g | 1 CPU / 2 GB RAM) -> รองรับ Read Replica
+# =============================================================================
+
+services:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # 1. FRONTEND SERVER (หน้าบ้าน สำหรับ Member)
+  #    - แพลน 1c-2g ($25/mo | 1 CPU, 2 GB RAM)
+  #    - รับบิลลูกค้าล้วนๆ ไม่มีการรัน Cron ใดๆ ทั้งสิ้น
+  # ─────────────────────────────────────────────────────────────────────────────
+  - type: web
+    name: BILLIONXRICH-frontend
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: PORT
+        value: "10000"
+      - key: TZ
+        value: Asia/Bangkok
+      - key: RENDER
+        value: "true"
+      
+      # ── Role Configuration (หน้าบ้าน) ──
+      - key: DISABLE_CRON
+        value: "true"
+      - key: APP_ROLE
+        value: frontend
+      - key: VITE_PORTAL_TYPE
+        value: frontend
+      - key: ALLOWED_ORIGINS
+        value: "https://billionxrich.com,https://www.billionxrich.com,https://agent.billionxrich.com"
+      # true = รับเฉพาะ request ที่ผ่าน Cloudflare (เปลี่ยนเป็น "false" ชั่วคราวถ้าจะทดสอบผ่าน *.onrender.com)
+      - key: REQUIRE_CLOUDFLARE
+        value: "true"
+
+      # ── Database & Redis (ปรับจูนสำหรับเครื่อง 1 CPU / 2 GB RAM + DB 1c-2g + Read Replica) ──
+      - key: DATABASE_READ_URL
+        sync: false # ใส่ Internal URL ของ Read Replica ในหน้า Render Dashboard (sync: false เพื่อไม่ให้ถูกเขียนทับเวลา deploy)
+      - key: DATABASE_POOL_MAX
+        value: "22"
+      - key: DATABASE_READ_POOL_MAX
+        value: "15"
+      - key: DATABASE_STATEMENT_TIMEOUT_MS
+        value: "60000"
+      - key: DATABASE_READ_STATEMENT_TIMEOUT_MS
+        value: "90000"
+      - key: BET_SEMAPHORE_MAX
+        value: "40"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: billionxrich-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: billionxrich-redis
+          type: redis
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+
+    autoDeploy: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # 2. BACKEND SERVER (หลังบ้าน สำหรับ Agent/Admin)
+  #    - แพลน 1c-2g ($25/mo | 1 CPU, 2 GB RAM)
+  #    - ให้เอเย่นต์ดูรายงาน + บอทเปิดรอบ/ดึงผลหวยทำงานที่เครื่องนี้
+  # ─────────────────────────────────────────────────────────────────────────────
+  - type: web
+    name: BILLIONXRICH-backend
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: PORT
+        value: "10000"
+      - key: TZ
+        value: Asia/Bangkok
+      - key: RENDER
+        value: "true"
+
+      # ── Role Configuration (หลังบ้าน) ──
+      - key: DISABLE_CRON
+        value: "false"
+      - key: APP_ROLE
+        value: backend
+      - key: VITE_PORTAL_TYPE
+        value: backend
+      - key: ALLOWED_ORIGINS
+        value: "https://billionxrich.com,https://www.billionxrich.com,https://agent.billionxrich.com"
+      # true = รับเฉพาะ request ที่ผ่าน Cloudflare (เปลี่ยนเป็น "false" ชั่วคราวถ้าจะทดสอบผ่าน *.onrender.com)
+      - key: REQUIRE_CLOUDFLARE
+        value: "true"
+      
+      # ── Database & Redis (ปรับจูนสำหรับเครื่อง 1 CPU / 2 GB RAM + DB 1c-2g + Read Replica) ──
+      - key: DATABASE_READ_URL
+        sync: false # ใส่ Internal URL ของ Read Replica ในหน้า Render Dashboard (sync: false เพื่อไม่ให้ถูกเขียนทับเวลา deploy ใหม่)
+      - key: DATABASE_POOL_MAX
+        value: "12"
+      - key: DATABASE_READ_POOL_MAX
+        value: "25"
+      - key: DATABASE_STATEMENT_TIMEOUT_MS
+        value: "60000"
+      - key: DATABASE_READ_STATEMENT_TIMEOUT_MS
+        value: "90000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: billionxrich-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: billionxrich-redis
+          type: redis
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+
+    autoDeploy: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # 3. REDIS — In-Memory Cache & Session / Queue Store
+  #    - แพลน 256mb ($10/mo | 256 MB RAM, 250 Connections)
+  # ─────────────────────────────────────────────────────────────────────────────
+  - type: redis
+    name: billionxrich-redis
+    region: singapore
+    plan: 256mb
+    maxmemoryPolicy: volatile-lru
+    ipAllowList: []
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 4. DATABASE (Master)
+#    - แพลน 1c-2g ($40/mo | 1 CPU, 2 GB RAM)
+#    - หมายเหตุ: ไม่ประกาศ readReplicas ใน YAML เพื่อป้องกัน Render Sync เผลอลบหรือสร้าง
+#      Read Replica ซ้ำกับตัวที่มีอยู่แล้ว (คงไว้แล้วเชื่อมผ่าน DATABASE_READ_URL ด้านบน)
+# ─────────────────────────────────────────────────────────────────────────────
+databases:
+  - name: billionxrich-db
+    region: singapore
+    plan: 1c-2g
+    databaseName: billionxrich_db
+    diskSizeGB: 15
+    postgresMajorVersion: 16
+    ipAllowList: []  # Only internal services can connect
+
+

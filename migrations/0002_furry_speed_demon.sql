@@ -1,0 +1,1 @@
+CREATE INDEX "idx_rounds_result_announced" ON "lottery_rounds" USING btree ("result_announced");
